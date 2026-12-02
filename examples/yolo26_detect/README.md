@@ -1,57 +1,349 @@
-# PokéEsp — Pokédex Embarcada com ESP32-S3-CAM e YOLO26n
+# PokéEsp --- Pokédex Embarcada com ESP32-S3-CAM e YOLO26n
 
-A **PokéEsp** é uma Pokédex funcional executada diretamente em um microcontrolador **ESP32-S3-CAM**. O dispositivo realiza a captura de imagens ao vivo, executa detecção de objetos na borda (*Edge AI*) com o modelo **YOLO26n quantizado em INT8** via biblioteca **ESP-DL** e hospeda uma interface web responsiva com visual clássico de Pokédex para exibir o resultado e consultar dados detalhados na **PokéAPI**.
+A **PokéEsp** é uma prova de conceito (MVP) de uma Pokédex executada em
+um microcontrolador **ESP32-S3-CAM**. O dispositivo captura imagens ao
+vivo e realiza detecção de Pokémon localmente (*Edge AI*) usando o
+modelo **YOLO26n quantizado em INT8**, executado pela biblioteca
+**ESP-DL**. Uma interface web responsiva, hospedada pelo próprio
+firmware, apresenta o resultado e consulta informações complementares na
+**PokéAPI**.
 
----
+O projeto foi desenvolvido no contexto da disciplina de **Engenharia de
+Software da Universidade Federal do Ceará (UFC --- Campus Sobral)** para
+investigar a viabilidade de executar inferência de redes neurais em
+hardware embarcado com limitações de memória, processamento e
+armazenamento.
 
-## Arquitetura do Sistema
+> **Objetivo técnico:** validar a execução do YOLO26n quantizado
+> diretamente no ESP32-S3, sem depender de um servidor externo para a
+> etapa de visão computacional. O navegador funciona como interface de
+> visualização e consulta de dados complementares.
 
-O projeto divide as responsabilidades entre processamento local no microcontrolador e enriquecimento de dados no navegador do cliente:
+------------------------------------------------------------------------
 
-```text
+## Funcionalidades
+
+-   Captura de imagens pela câmera do ESP32-S3-CAM em resolução de **320
+    × 320**.
+-   Transmissão de vídeo ao vivo por meio de um stream MJPEG.
+-   Detecção local de Pokémon com o modelo YOLO26n quantizado em INT8.
+-   Exibição da classe identificada, confiança e tempo de inferência.
+-   Desenho de uma *bounding box* sobre o mesmo quadro utilizado na
+    inferência.
+-   Consulta à PokéAPI para obter sprite, tipos, atributos, estatísticas
+    e descrição do Pokémon.
+-   Interface web responsiva, acessível por celular, tablet ou
+    computador conectado à mesma rede Wi-Fi.
+-   Cache em memória no navegador para agilizar consultas repetidas.
+-   Exibição de informações básicas da detecção quando a PokéAPI estiver
+    indisponível.
+
+## Arquitetura do sistema
+
+A arquitetura separa a inferência, executada no microcontrolador, da
+consulta de informações complementares, executada pelo navegador.
+
+``` text
 ┌─────────────────────────────────────────────────────────────┐
 │                        ESP32-S3-CAM                         │
 │                                                             │
-│  Câmera (320×320 JPEG) ──┬──► Porta 81 (/stream) ───────────┼──► Vídeo MJPEG (~30 FPS)
-│                          │    [Semáforo FreeRTOS]           │
+│  Câmera (320×320 JPEG) ──┬──► Porta 81 (/stream)             │
+│                          │       Vídeo MJPEG (~30 FPS)       │
+│                          │                                  │
 │                          └──► Porta 80 (/infer)             │
-│                                 │                           │
-│                                 ▼                           │
-│                          YOLO26n INT8 (ESP-DL)              │
-│                                 │                           │
-│                                 ├──► /last.jpg (PSRAM) ─────┼──► Frame exato analisado
-│                                 └──► JSON (classe, box) ────┼──► Detecção + Bounding Box
+│                                  │                          │
+│                                  ▼                          │
+│                           YOLO26n INT8 (ESP-DL)              │
+│                                  │                          │
+│                    ┌─────────────┴─────────────┐            │
+│                    ▼                           ▼            │
+│              /last.jpg                      JSON            │
+│              (frame analisado)        (classe, confiança,   │
+│                                        tempo e coordenadas) │
 │                                                             │
-│                          Porta 80 (/) ──────────────────────┼──► Interface Web (HTML/CSS/JS)
+│  Porta 80 (/) ──────────────────────────────────────────────┼──► Interface Web
 └─────────────────────────────────────────────────────────────┘
-                                                                      │
-                                                                      ▼ (no navegador)
-                                                              ┌───────────────┐
-                                                              │    PokéAPI    │
-                                                              │ (Sprite, Tipo,│
-                                                              │  Stats, Bio)  │
-                                                              └───────────────┘
+                                                                  │
+                                                                  ▼
+                                                           ┌────────────┐
+                                                           │  PokéAPI   │
+                                                           │ Sprites,   │
+                                                           │ tipos,     │
+                                                           │ stats, bio │
+                                                           └────────────┘
 ```
 
-### Destaques Técnicos
-* **Inferência 100% Local (*Edge AI*):** O modelo `yolo26n_pokemon_320_s8_s3.espdl` (`320×320`, quantização `INT8`) roda embarcado na Flash/PSRAM do ESP32-S3 com `SCORE_MINIMO = 0.25`, sem depender de servidores externos para visão computacional.
-* **Servidores HTTP Separados (Portas 80 e 81):** Como o servidor HTTP do ESP-IDF atende uma requisição por vez em cada instância, o stream contínuo MJPEG fica isolado na **porta 81** (`/stream`), enquanto a página principal (`/`), a inferência (`/infer`) e a última captura (`/last.jpg`) rodam na **porta 80**.
-* **Sincronização de Câmera sem Conflito:** Um mutex FreeRTOS (`g_cam_mutex`) coordena o acesso ao sensor entre o stream e a inferência. Ao clicar em **Analisar**, o navegador pausa o stream para liberar CPU e banda para o YOLO26n e, em seguida, exibe a *bounding box* desenhada sobre o frame exato analisado (`/last.jpg`).
-* **ESP32 Offline da Internet:** O microcontrolador precisa apenas de conexão Wi-Fi local (modo *Station*, com economia de energia desativada via `WIFI_PS_NONE` para maior fluidez). A busca por sprites oficiais, tipagem, altura, peso, habilidades, descrição e *base stats* é feita pelo próprio navegador na **PokéAPI** (com cache em memória).
+### Fluxo de análise
 
----
+1.  A câmera captura e disponibiliza quadros JPEG.
+2.  O navegador exibe o stream MJPEG recebido pela rota `/stream`, na
+    porta 81.
+3.  Ao solicitar uma análise, a interface congela o quadro exibido e
+    interrompe temporariamente o stream.
+4.  O firmware captura um quadro para a rota `/infer`, copia o JPEG
+    analisado para a PSRAM e executa o pipeline do YOLO26n.
+5.  O firmware retorna um JSON com o resultado da detecção. O navegador
+    obtém também o arquivo `/last.jpg`, que corresponde exatamente ao
+    quadro analisado.
+6.  A interface desenha a *bounding box* sobre esse quadro e consulta a
+    PokéAPI para carregar informações adicionais.
 
-## Rotas da API Embarcada
+A cópia do quadro analisado evita que a caixa delimitadora seja
+desenhada sobre uma imagem diferente caso a câmera se mova durante a
+inferência.
 
-| Porta | Rota | Método | Descrição |
-| :--- | :--- | :--- | :--- |
-| `80` | `/` | `GET` | Entrega a interface web da PokéEsp (HTML, CSS e JS embutidos). |
-| `80` | `/infer` | `GET` | Captura 1 frame, executa o YOLO26n e retorna JSON com classe, confiança, tempo em `ms` e coordenadas `box`. |
-| `80` | `/last.jpg` | `GET` | Retorna o JPEG exato armazenado na PSRAM que foi utilizado na última inferência. |
-| `81` | `/stream` | `GET` | Transmissão de vídeo ao vivo em `multipart/x-mixed-replace` (MJPEG). |
+### Concorrência e servidores HTTP
 
-Exemplo de resposta do endpoint `/infer`:
-```json
+O firmware utiliza duas instâncias independentes de servidor HTTP:
+
+  -----------------------------------------------------------------------
+  Porta                   Rota                    Responsabilidade
+  ----------------------- ----------------------- -----------------------
+  `80`                    `/`                     Entrega a interface web
+                                                  (HTML, CSS e JavaScript
+                                                  embutidos).
+
+  `80`                    `/infer`                Captura um quadro,
+                                                  executa a inferência e
+                                                  retorna o resultado em
+                                                  JSON.
+
+  `80`                    `/last.jpg`             Entrega o JPEG
+                                                  correspondente à última
+                                                  inferência.
+
+  `81`                    `/stream`               Transmite quadros JPEG
+                                                  continuamente em MJPEG.
+  -----------------------------------------------------------------------
+
+Essa separação é necessária porque uma conexão de streaming pode
+permanecer aberta continuamente. Como cada instância do servidor HTTP do
+ESP-IDF processa uma requisição por vez, manter o stream e a inferência
+na mesma instância poderia bloquear as demais rotas.
+
+O acesso físico à câmera é coordenado pelo mutex FreeRTOS `g_cam_mutex`.
+Durante a análise, o navegador pausa o stream para liberar o acesso à
+câmera e os recursos do ESP32-S3 para a inferência.
+
+## Pipeline de visão computacional
+
+O processamento é realizado no próprio ESP32-S3 por meio da biblioteca
+ESP-DL:
+
+-   **Modelo:** `yolo26n_pokemon_320_s8_s3.espdl`.
+-   **Entrada:** imagem de 320 × 320 pixels.
+-   **Quantização:** INT8.
+-   **Tamanho aproximado do modelo:** 2,73 MB.
+-   **Limiar mínimo de confiança:** `SCORE_MINIMO = 0.25` (25%).
+
+O modelo é vinculado ao firmware em memória somente leitura
+(`FBS::MODEL_LOCATION_IN_FLASH_RODATA`). Na etapa de inferência, o
+quadro JPEG é decodificado para pixels RGB, processado pela rede neural
+e submetido ao pós-processamento. O firmware seleciona a detecção de
+maior pontuação e verifica se ela alcança o limiar mínimo de confiança.
+Os buffers de imagem alocados na PSRAM são liberados após o uso para
+evitar consumo acumulado de memória.
+
+A saída inclui as coordenadas da caixa delimitadora no espaço da imagem
+de 320 × 320 pixels.
+
+## Tecnologias utilizadas
+
+  -----------------------------------------------------------------------
+  Camada                  Tecnologia              Aplicação
+  ----------------------- ----------------------- -----------------------
+  Hardware                ESP32-S3-CAM, câmera e  Captura de imagens,
+                          PSRAM                   execução do firmware e
+                                                  armazenamento de
+                                                  buffers.
+
+  Framework               ESP-IDF 5.x             Configuração e
+                                                  desenvolvimento do
+                                                  firmware, Wi-Fi e
+                                                  servidores HTTP.
+
+  Concorrência            FreeRTOS                Gerenciamento de
+                                                  tarefas e sincronização
+                                                  do acesso à câmera.
+
+  Driver de câmera        `esp32-camera`          Captura JPEG, DMA e
+                                                  double buffering na
+                                                  PSRAM.
+
+  Inferência              ESP-DL                  Execução do modelo de
+                                                  IA no microcontrolador.
+
+  Modelo                  YOLO26n INT8            Detecção de Pokémon em
+                                                  imagens 320 × 320.
+
+  Servidor web            `esp_http_server`       Interface web, API
+                                                  JSON, imagem JPEG e
+                                                  stream MJPEG.
+
+  Interface               HTML5, CSS3 e           Interface responsiva,
+                          JavaScript              Canvas e comunicação
+                                                  com o firmware.
+
+  Dados complementares    PokéAPI                 Sprites, tipos,
+                                                  atributos, estatísticas
+                                                  e descrições.
+  -----------------------------------------------------------------------
+
+## Hardware e pinagem
+
+O firmware foi documentado para uma placa **ESP32-S3-CAM com PSRAM** e
+módulo de câmera compatível com a pinagem abaixo. Confira a revisão da
+sua placa antes de conectar ou adaptar sinais.
+
+  Sinal da câmera     GPIO Sinal da câmera     GPIO
+  ----------------- ------ ----------------- ------
+  XCLK                `15` Y2 (D0)             `11`
+  SIOD (SDA)           `4` Y3 (D1)              `9`
+  SIOC (SCL)           `5` Y4 (D2)              `8`
+  VSYNC                `6` Y5 (D3)             `10`
+  HREF                 `7` Y6 (D4)             `12`
+  PCLK                `13` Y7 (D5)             `18`
+  PWDN                `-1` Y8 (D6)             `17`
+  RESET               `-1` Y9 (D7)             `16`
+
+Configurações relevantes da câmera e do dispositivo:
+
+-   Resolução de captura: `FRAMESIZE_320X320`.
+-   Formato de captura: `PIXFORMAT_JPEG`.
+-   Clock XCLK: 10 MHz.
+-   Double buffering na PSRAM, com `fb_count = 2` e
+    `CAMERA_GRAB_LATEST`.
+-   Correção de espelhamento horizontal configurada no sensor.
+-   Economia de energia do Wi-Fi desativada com `WIFI_PS_NONE` para
+    reduzir latência durante a operação.
+
+## Estrutura dos arquivos
+
+A implementação descrita neste README está organizada no exemplo
+`examples/yolo26_detect`:
+
+``` text
+examples/yolo26_detect/
+├── CMakeLists.txt
+├── partitions.csv
+├── sdkconfig.defaults.esp32s3
+├── main/
+│   ├── CMakeLists.txt
+│   ├── idf_component.yml
+│   ├── app_main.cpp
+│   ├── credentials.example.h
+│   └── models/
+│       └── s3/
+│           ├── pokemon_classes.hpp
+│           └── yolo26n_pokemon_320_s8_s3.espdl
+└── results/
+    └── visualize_logs.py
+```
+
+  --------------------------------------------------------------------------------------
+  Arquivo                                            Finalidade
+  -------------------------------------------------- -----------------------------------
+  `partitions.csv`                                   Tabela de partições ajustada para
+                                                     comportar o modelo.
+
+  `sdkconfig.defaults.esp32s3`                       Configurações padrão de Flash,
+                                                     PSRAM e CPU para o ESP32-S3.
+
+  `main/idf_component.yml`                           Declaração das dependências do
+                                                     componente.
+
+  `main/app_main.cpp`                                Firmware: Wi-Fi, câmera,
+                                                     inferência, servidores HTTP e
+                                                     interface web.
+
+  `main/credentials.example.h`                       Modelo para configurar SSID e senha
+                                                     da rede Wi-Fi.
+
+  `main/models/s3/pokemon_classes.hpp`               Mapeamento das classes de Pokémon.
+
+  `main/models/s3/yolo26n_pokemon_320_s8_s3.espdl`   Modelo YOLO26n quantizado em INT8.
+
+  `results/visualize_logs.py`                        Script auxiliar para análise de
+                                                     logs de detecção.
+  --------------------------------------------------------------------------------------
+
+## Como compilar e gravar
+
+### Pré-requisitos
+
+-   Placa ESP32-S3 com PSRAM e módulo de câmera compatível.
+-   Ambiente **ESP-IDF 5.x** instalado e configurado.
+-   Cabo USB adequado para conexão e gravação da placa.
+-   Rede Wi-Fi local para conectar o dispositivo e acessar a interface.
+
+### 1. Configure as credenciais Wi-Fi
+
+A partir da pasta `examples/yolo26_detect`, crie o arquivo de
+configuração:
+
+``` bash
+cp main/credentials.example.h main/credentials.h
+```
+
+Edite `main/credentials.h` e informe os dados da rede:
+
+``` c
+#define WIFI_SSID "NOME_DA_REDE"
+#define WIFI_PASS "SENHA_DA_REDE"
+```
+
+Não versione o arquivo com credenciais reais. Mantenha os dados da rede
+em um arquivo local.
+
+### 2. Configure o alvo de compilação
+
+``` bash
+idf.py set-target esp32s3
+```
+
+### 3. Compile, grave e abra o monitor serial
+
+``` bash
+idf.py build flash monitor
+```
+
+### 4. Acesse a interface
+
+Após a inicialização, aguarde no monitor serial a mensagem informando
+que o dispositivo se conectou ao Wi-Fi e exibindo seu endereço IP.
+
+Abra esse endereço no navegador de um celular ou computador conectado à
+mesma rede Wi-Fi. A interface da PokéEsp será carregada pelo próprio
+ESP32-S3.
+
+Aponte a câmera para um Pokémon e utilize o botão **Analisar** para
+executar a detecção.
+
+## Integração com a PokéAPI e funcionamento offline
+
+A inferência do YOLO26n acontece localmente no ESP32-S3: a imagem
+capturada não precisa ser enviada a um servidor externo para que a
+detecção seja executada.
+
+A consulta à PokéAPI é uma etapa complementar realizada pelo JavaScript
+no navegador. O código normaliza nomes de Pokémon para o formato
+esperado pela API --- por exemplo, `Mr. Mime` para `mr-mime` --- e
+mantém os resultados consultados em um `Map()` para reutilização durante
+a sessão.
+
+Quando a PokéAPI não está acessível, a interface utiliza a apresentação
+alternativa `renderBasic()`, mostrando as informações básicas
+disponíveis na detecção, como nome, confiança e tempo de inferência.
+
+**Observação:** o funcionamento offline se aplica à inferência
+embarcada. Para carregar sprites e dados atualizados da PokéAPI, o
+navegador precisa ter acesso à internet.
+
+## Exemplo de resposta da rota `/infer`
+
+Uma resposta de detecção pode seguir este formato:
+
+``` json
 {
   "found": true,
   "pokemon": "Pikachu",
@@ -63,82 +355,66 @@ Exemplo de resposta do endpoint `/infer`:
 }
 ```
 
----
+  Campo       Descrição
+  ----------- -------------------------------------------------------
+  `found`     Indica se uma detecção válida foi encontrada.
+  `pokemon`   Nome da classe identificada.
+  `cls`       Índice numérico da classe.
+  `conf`      Pontuação de confiança da detecção.
+  `ms`        Tempo de inferência em milissegundos.
+  `box`       Coordenadas `[x1, y1, x2, y2]` da caixa delimitadora.
+  `size`      Dimensão utilizada pelo modelo (320 pixels).
 
-## Hardware e Pinagem
+Os valores acima são ilustrativos; o resultado real depende da imagem
+capturada e da inferência executada.
 
-Projetado para placas **ESP32-S3 com PSRAM** e módulo de câmera (ex.: ESP32-S3-CAM / Freenove ESP32-S3 WROOM CAM), operando com `XCLK` em `10 MHz` e double buffering na PSRAM (`CAMERA_GRAB_LATEST`).
+## Riscos técnicos e soluções adotadas
 
-| Sinal | GPIO | Sinal | GPIO |
-| :--- | :---: | :--- | :---: |
-| **XCLK** | `15` | **Y5 (D3)** | `10` |
-| **SIOD (SDA)** | `4` | **Y6 (D4)** | `12` |
-| **SIOC (SCL)** | `5` | **Y7 (D5)** | `18` |
-| **VSYNC** | `6` | **Y8 (D6)** | `17` |
-| **HREF** | `7` | **Y9 (D7)** | `16` |
-| **PCLK** | `13` | **PWDN** | `-1` (não usado) |
-| **Y2 (D0)** | `11` | **RESET** | `-1` (não usado) |
-| **Y3 (D1)** | `9` | **Y4 (D2)** | `8` |
+  -----------------------------------------------------------------------
+  Risco                               Estratégia de mitigação
+  ----------------------------------- -----------------------------------
+  Estouro de memória                  Modelo compacto YOLO26n em INT8,
+                                      resolução 320 × 320, carregamento
+                                      em Flash e uso controlado da PSRAM.
 
----
+  Tempo de inferência elevado         Uso da ESP-DL e das instruções
+                                      vetoriais SIMD do ESP32-S3; stream
+                                      pausado durante a análise.
 
-## Estrutura dos Arquivos
+  Falha de conversão ou integração do Utilização do pipeline ESP-DL, do
+  modelo                              modelo `.espdl` e do driver
+                                      `esp32-camera`.
 
-```text
-examples/yolo26_detect/
-├── CMakeLists.txt
-├── partitions.csv                           # Tabela de partições ajustada para o modelo .espdl
-├── sdkconfig.defaults.esp32s3               # Configurações de PSRAM, Flash e CPU para ESP32-S3
-├── main/
-│   ├── CMakeLists.txt
-│   ├── idf_component.yml                    # Dependências (esp-dl, esp32-camera)
-│   ├── app_main.cpp                         # Firmware completo (Wi-Fi, câmera, YOLO26, servidores HTTP e UI)
-│   ├── credentials.example.h                # Modelo de configuração de SSID e senha Wi-Fi
-│   └── models/
-│       └── s3/
-│           ├── pokemon_classes.hpp          # Mapeamento das classes de Pokémon
-│           └── yolo26n_pokemon_320_s8_s3.espdl  # Modelo YOLO26n quantizado em INT8
-└── results/
-    └── visualize_logs.py                    # Script auxiliar para análise dos logs de detecção
-```
+  Conflito entre stream e inferência  Servidores HTTP separados nas
+                                      portas 80 e 81 e mutex FreeRTOS
+                                      para proteger a câmera.
 
----
+  Falha de acesso à PokéAPI           Cache no navegador e apresentação
+                                      alternativa com os dados básicos da
+                                      detecção.
 
-## Como Compilar e Gravar
+  Desalinhamento da bounding box      Exibição do arquivo `/last.jpg`,
+                                      correspondente ao mesmo quadro
+                                      analisado pelo modelo.
 
-### Pré-requisitos
-* **ESP-IDF** (v5.x) configurado no ambiente
-* Placa **ESP32-S3** com PSRAM habilitada
+  Variação de luz, distância e ângulo Exibição da imagem analisada e da
+                                      pontuação de confiança para dar
+                                      retorno visual ao usuário.
+  -----------------------------------------------------------------------
 
-### Passo a passo
+## Escopo do MVP
 
-1. **Configure as credenciais Wi-Fi:**
-   Crie o arquivo `main/credentials.h` a partir do exemplo fornecido:
-   ```bash
-   cp main/credentials.example.h main/credentials.h
-   ```
-   Edite `main/credentials.h` e preencha `WIFI_SSID` e `WIFI_PASS` com os dados da sua rede local.
+A PokéEsp é uma prova de conceito voltada à validação técnica de Edge AI
+em um microcontrolador de baixo custo. A interface de Pokédex é a
+aplicação demonstrativa escolhida para tornar o resultado da detecção
+compreensível e visual.
 
-2. **Defina o target para ESP32-S3:**
-   ```bash
-   idf.py set-target esp32s3
-   ```
+O escopo concentra-se na captura, inferência embarcada, comunicação com
+a interface web e apresentação dos dados. A consulta à PokéAPI
+complementa a experiência, mas não participa da execução do modelo de
+visão computacional.
 
-3. **Compile, grave na placa e abra o monitor serial:**
-   ```bash
-   idf.py build flash monitor
-   ```
+------------------------------------------------------------------------
 
-4. **Acesse a PokéEsp:**
-   No monitor serial, aguarde a mensagem de conexão:
-   ```text
-   I (xxxx) Pokedex_HTTP: WiFi conectado! Abra no navegador: [http://192.168.](http://192.168.)x.x
-   ```
-   Abra o endereço IP exibido no navegador do celular ou computador (conectado na mesma rede Wi-Fi), aponte a câmera para um Pokémon e toque em **Analisar**.
-
----
-
-## Tecnologias Utilizadas
-* **C++ / ESP-IDF & FreeRTOS** — Firmware, controle de DMA da câmera, gerenciamento de PSRAM e servidores HTTP concorrentes.
-* **ESP-DL & YOLO26n (INT8)** — Execução acelerada de rede neural convolucional quantizada no ESP32-S3.
-* **HTML5 Canvas, CSS3 & Vanilla JavaScript** — Interface responsiva estilo Pokédex com renderização de *bounding boxes* e integração com a **PokéAPI**.
+**Projeto acadêmico --- Engenharia de Software \| Universidade Federal
+do Ceará (UFC), Campus Sobral**
