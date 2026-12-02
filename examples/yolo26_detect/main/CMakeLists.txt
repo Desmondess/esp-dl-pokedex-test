@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 idf_component_register(SRCS "app_main.cpp"
-                       PRIV_REQUIRES nvs_flash esp-dl yolo26)
+                       PRIV_REQUIRES esp_wifi mqtt nvs_flash esp-dl yolo26 mbedtls json esp_timer esp_hw_support esp_http_server)
 
 # =========================================================================
 # 🛠️ USER CONFIGURATION: MODEL SELECTION
@@ -26,7 +26,7 @@ idf_build_get_property(target IDF_TARGET)
 if(${target} STREQUAL "esp32p4" OR ${target} STREQUAL "esp32s31")
     set(MODEL_FILENAME "yolo26n_512_s8_p4.espdl")
 elseif(${target} STREQUAL "esp32s3")
-    set(MODEL_FILENAME "yolo26n_512_s8_s3.espdl")
+    set(MODEL_FILENAME "yolo26n_pokemon_320_s8_s3.espdl")
 else()
     message(FATAL_ERROR "YOLO26: Unsupported target ${target}")
 endif()
