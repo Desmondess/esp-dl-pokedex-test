@@ -8,11 +8,10 @@ modelo **YOLO26n quantizado em INT8**, executado pela biblioteca
 firmware, apresenta o resultado e consulta informações complementares na
 **PokéAPI**.
 
-O projeto foi desenvolvido no contexto da disciplina de **Engenharia de
-Software da Universidade Federal do Ceará (UFC --- Campus Sobral)** para
-investigar a viabilidade de executar inferência de redes neurais em
-hardware embarcado com limitações de memória, processamento e
-armazenamento.
+O projeto foi desenvolvido na **Universidade Federal do Ceará (UFC ---
+Campus Sobral)** para investigar a viabilidade de executar inferência de
+redes neurais em hardware embarcado com limitações de memória,
+processamento e armazenamento.
 
 > **Objetivo técnico:** validar a execução do YOLO26n quantizado
 > diretamente no ESP32-S3, sem depender de um servidor externo para a
@@ -236,8 +235,6 @@ examples/yolo26_detect/
 │       └── s3/
 │           ├── pokemon_classes.hpp
 │           └── yolo26n_pokemon_320_s8_s3.espdl
-└── results/
-    └── visualize_logs.py
 ```
 
   --------------------------------------------------------------------------------------
@@ -263,8 +260,6 @@ examples/yolo26_detect/
 
   `main/models/s3/yolo26n_pokemon_320_s8_s3.espdl`   Modelo YOLO26n quantizado em INT8.
 
-  `results/visualize_logs.py`                        Script auxiliar para análise de
-                                                     logs de detecção.
   --------------------------------------------------------------------------------------
 
 ## Como compilar e gravar
@@ -275,10 +270,24 @@ examples/yolo26_detect/
 -   Ambiente **ESP-IDF 5.x** instalado e configurado.
 -   Cabo USB adequado para conexão e gravação da placa.
 -   Rede Wi-Fi local para conectar o dispositivo e acessar a interface.
+-   Git instalado para clonar o repositório.
 
-### 1. Configure as credenciais Wi-Fi
+### 1. Clone o repositório
 
-A partir da pasta `examples/yolo26_detect`, crie o arquivo de
+No terminal, clone o repositório e entre na pasta do exemplo utilizado
+no projeto:
+
+``` bash
+git clone https://github.com/danielneco/esp-dl-pokedex.git
+cd esp-dl-pokedex/examples/yolo26_detect
+```
+
+O código-fonte do exemplo também pode ser consultado diretamente em
+[examples/yolo26_detect no GitHub](https://github.com/danielneco/esp-dl-pokedex/tree/master/examples/yolo26_detect).
+
+### 2. Configure as credenciais Wi-Fi
+
+Já dentro da pasta `examples/yolo26_detect`, crie o arquivo de
 configuração:
 
 ``` bash
@@ -295,19 +304,19 @@ Edite `main/credentials.h` e informe os dados da rede:
 Não versione o arquivo com credenciais reais. Mantenha os dados da rede
 em um arquivo local.
 
-### 2. Configure o alvo de compilação
+### 3. Configure o alvo de compilação
 
 ``` bash
 idf.py set-target esp32s3
 ```
 
-### 3. Compile, grave e abra o monitor serial
+### 4. Compile, grave e abra o monitor serial
 
 ``` bash
 idf.py build flash monitor
 ```
 
-### 4. Acesse a interface
+### 5. Acesse a interface
 
 Após a inicialização, aguarde no monitor serial a mensagem informando
 que o dispositivo se conectou ao Wi-Fi e exibindo seu endereço IP.
@@ -416,5 +425,4 @@ visão computacional.
 
 ------------------------------------------------------------------------
 
-**Projeto acadêmico --- Engenharia de Software \| Universidade Federal
-do Ceará (UFC), Campus Sobral**
+**Universidade Federal do Ceará (UFC) --- Campus Sobral**
