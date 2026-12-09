@@ -431,7 +431,7 @@ visão computacional.
 
 **Módulo avaliado:** Seleção da melhor detecção do algoritmo YOLO26.
 
-O módulo é responsável por analisar as detecções produzidas pelo modelo de inteligência artificial e selecionar aquela que apresenta a maior pontuação de confiança, respeitando um limite mínimo estabelecido.
+O módulo é responsável por analisar as detecções produzidas pelo modelo de inteligência artificial e selecionar aquela que apresenta a maior pontuação de confiança, respeitando um limite mínimo estabelecido e verificando a validade dos dados recebidos.
 
 Foram desenvolvidos 10 testes unitários para verificar o comportamento do módulo em diferentes situações:
 
@@ -442,12 +442,28 @@ Foram desenvolvidos 10 testes unitários para verificar o comportamento do módu
 5. Tratamento de uma lista vazia.
 6. Rejeição de categorias negativas.
 7. Rejeição de categorias fora do intervalo permitido.
-8. Preservação das coordenadas da caixa delimitadora.
-9. Rejeição de pontuações inválidas (NaN).
+8. Preservação das coordenadas da caixa delimitadora (*bounding box*).
+9. Rejeição de pontuações inválidas (`NaN`).
 10. Rejeição de quantidade inválida de classes.
 
-Os testes utilizam dados simulados, permitindo avaliar a lógica independentemente do hardware ESP32-S3-CAM e da execução do modelo YOLO26.
+Os testes utilizam dados simulados, permitindo avaliar a lógica de seleção independentemente do hardware ESP32-S3-CAM e da execução do modelo YOLO26.
 
-**Execução:** Os testes são compilados com CMake e executados através do GoogleTest, utilizando o comando `ctest --output-on-failure`.
+**Localização:** `examples/yolo26_detect/tests/unit/`
+
+**Execução dos testes:**
+
+Com CMake e GoogleTest instalados, execute no terminal:
+
+```bash
+cd examples/yolo26_detect/tests/unit
+mkdir -p build
+cd build
+cmake ..
+cmake --build .
+ctest --output-on-failure
+```
+
+O CTest apresenta o resultado da execução dos testes, indicando quantos foram aprovados ou falharam.
+
 
 **Universidade Federal do Ceará (UFC) --- Campus Sobral**
