@@ -33,6 +33,8 @@
 #include "pokemon_classes.hpp"
 #include "credentials.h"
 
+#include "detection_logic.hpp"
+
 static const char *TAG = "Pokedex_HTTP";
 
 #define SCORE_MINIMO 0.25
@@ -601,7 +603,7 @@ static esp_err_t infer_handler(httpd_req_t *req) {
 
     // Pokémon com a maior confiança no frame
     float melhor_score = 0.0f;
-    int melhor_categoria = -1;
+    /*int melhor_categoria = -1;
     int box[4] = {0, 0, 0, 0};         // x1, y1, x2, y2 no espaço de entrada do modelo
     for (const auto &res : results) {
         if (res.score > melhor_score) {
@@ -612,7 +614,57 @@ static esp_err_t infer_handler(httpd_req_t *req) {
             box[2] = (int)res.box[2];
             box[3] = (int)res.box[3];
         }
-    }
+    }*/
+    std::vector<Detection> detections;
+
+  for (const auto& res : results) {
+      detections.push_back({
+          res.score,
+          res.category,
+          {
+              (int)res.box[0],
+              (int)res.box[1],
+              (int)res.box[2],
+              (int)res.box[3]
+          }
+      });
+  }
+
+  Detection melhor{0.0f, -1, {0, 0, 0, 0}};
+
+  bool encontrou = select_best_detection(
+      detections,
+      SCORE_MINIMO,
+      18,
+      melhor
+  );
+
+  heap_caps_free(img.data);
+
+  int ms = (int)((esp_timer_get_time() - t0) / 1000);
+
+  char json[256];
+
+  if (encontrou) {
+      snprintf(json, sizeof(json),
+          "{\"found\":true,\"pokemon\":\"%s\",\"cls\":%d,\"conf\":%.2f,\"ms\":%d,"
+          "\"box\":[%d,%d,%d,%d],\"size\":%d}",
+          current_classes[melhor.category],
+          melhor.category,
+          melhor.score,
+          ms,
+          melhor.box[0],
+          melhor.box[1],
+          melhor.box[2],
+          melhor.box[3],
+          MODEL_INPUT_SIZE
+      );
+  } else {
+      snprintf(json, sizeof(json),
+          "{\"found\":false,\"pokemon\":\"\",\"cls\":-1,\"conf\":0.0,\"ms\":%d}",
+          ms
+      );
+}
 
     heap_caps_free(img.data);          // evita memory leak na PSRAM
 

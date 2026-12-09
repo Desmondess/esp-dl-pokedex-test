@@ -425,4 +425,29 @@ visão computacional.
 
 ------------------------------------------------------------------------
 
+### Testes unitários — Módulo de seleção de detecções
+
+**Ferramenta utilizada:** GoogleTest (GTest).
+
+**Módulo avaliado:** Seleção da melhor detecção do algoritmo YOLO26.
+
+O módulo é responsável por analisar as detecções produzidas pelo modelo de inteligência artificial e selecionar aquela que apresenta a maior pontuação de confiança, respeitando um limite mínimo estabelecido.
+
+Foram desenvolvidos 10 testes unitários para verificar o comportamento do módulo em diferentes situações:
+
+1. Seleção da detecção com maior confiança.
+2. Rejeição de detecções abaixo da confiança mínima.
+3. Aceitação de confiança exatamente igual ao limite.
+4. Processamento de uma única detecção.
+5. Tratamento de uma lista vazia.
+6. Rejeição de categorias negativas.
+7. Rejeição de categorias fora do intervalo permitido.
+8. Preservação das coordenadas da caixa delimitadora.
+9. Rejeição de pontuações inválidas (NaN).
+10. Rejeição de quantidade inválida de classes.
+
+Os testes utilizam dados simulados, permitindo avaliar a lógica independentemente do hardware ESP32-S3-CAM e da execução do modelo YOLO26.
+
+**Execução:** Os testes são compilados com CMake e executados através do GoogleTest, utilizando o comando `ctest --output-on-failure`.
+
 **Universidade Federal do Ceará (UFC) --- Campus Sobral**
